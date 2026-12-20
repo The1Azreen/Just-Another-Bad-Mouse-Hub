@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Just Another Bad Mouse Hub</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <div>
+        <h1>Just Another Bad Mouse Hub</h1>
+        <p id="device-line" class="muted">No mouse connected</p>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div id="battery" class="battery hidden" title="Battery">
+        <div class="battery-body"><div id="battery-fill" class="battery-fill"></div></div>
+        <span id="battery-text">--%</span>
+      </div>
+      <button id="btn-connect" class="btn primary">Connect mouse</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- Shown until a mouse is connected -->
+    <section id="welcome" class="card welcome">
+      <h2>Connect your Redragon M913</h2>
+      <p>Click <strong>Connect mouse</strong> and pick <em>2.4G Wireless Receiver</em> in the browser’s list.
+        The browser remembers it, so next time it connects by itself.</p>
+      <ul class="notes">
+        <li>Nothing is written to the mouse until you press <strong>Apply to mouse</strong>.</li>
+        <li>Saving can freeze the cursor for a second or two, so don’t apply changes in the middle of a game.</li>
+        <li>Close Redragon’s own software while using this app, because both talk to the same interface.</li>
+      </ul>
+      <p id="no-webhid" class="error hidden">This browser has no WebHID support. Open the app in Google Chrome or Microsoft Edge
+        (run.bat does this for you).</p>
+    </section>
+
+    <div id="app" class="hidden">
+      <!-- Overview -->
+      <section class="stats">
+        <div class="stat">
+          <span class="stat-label">Battery</span>
+          <span id="stat-battery" class="stat-value">--</span>
+          <span id="stat-battery-sub" class="stat-sub muted"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Active DPI</span>
+          <span id="stat-dpi" class="stat-value">--</span>
+          <span id="stat-dpi-sub" class="stat-sub muted"></span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Polling rate</span>
+          <select id="rate" aria-label="Polling rate"></select>
+          <span class="stat-sub muted">experimental</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">Connection</span>
+          <span id="stat-conn" class="stat-value small">--</span>
+          <button id="btn-reload" class="btn ghost small">Re-read from mouse</button>
+        </div>
+      </section>
+
+      <!-- DPI -->
+      <section class="card">
+        <div class="card-head">
+          <h2>DPI levels</h2>
+          <p class="muted">The DPI button cycles through the enabled levels. Levels switch on in order: turning on level 4 also turns on 1–3.</p>
+        </div>
+        <div id="dpi-list" class="dpi-list"></div>
+      </section>
+
+      <!-- Buttons -->
+      <section class="card">
+        <div class="card-head">
+          <h2>Buttons</h2>
+          <p class="muted">Pick a button, then choose what it does.</p>
+        </div>
+        <div class="buttons-layout">
+          <div class="mouse-map">
+            <div class="map-label">Top</div>
+            <div id="map-top" class="map-top"></div>
+            <div class="map-label">Side panel</div>
+            <div id="map-side" class="map-side"></div>
+          </div>
+          <div id="button-editor" class="button-editor"></div>
+        </div>
+      </section>
+
+      <!-- Lighting -->
+      <section class="card">
+        <div class="card-head">
+          <h2>Lighting <span class="badge">experimental</span></h2>
+          <p class="muted">The lighting protocol is only partly worked out, so some modes may not look exactly as expected.</p>
+        </div>
+        <div class="led-row">
+          <label>Mode <select id="led-mode"></select></label>
+          <label>Colour <input id="led-color" type="color"></label>
+          <label class="grow">Brightness <input id="led-bright" type="range" min="0" max="255"></label>
+        </div>
+      </section>
+
+      <!-- Backup -->
+      <section class="card">
+        <div class="card-head">
+          <h2>Backup &amp; restore</h2>
+          <p class="muted">Save the mouse’s current settings to a file before experimenting, and restore them if anything goes wrong.</p>
+        </div>
+        <div class="row">
+          <button id="btn-backup" class="btn">Download backup</button>
+          <label class="btn">Restore from file…<input id="file-restore" type="file" accept=".json" hidden></label>
+        </div>
+      </section>
+
+      <!-- Diagnostics -->
+      <details class="card diag">
+        <summary>Diagnostics</summary>
+        <label class="check"><input id="opt-commit" type="checkbox"> Send an extra “commit” packet (0x09) after saving. Try this only if changes don’t stick.</label>
+        <h3>HID collections</h3>
+        <pre id="diag-collections"></pre>
+        <div class="row">
+          <h3 class="grow">Packet log</h3>
+          <button id="btn-clear-log" class="btn ghost small">Clear</button>
+        </div>
+        <pre id="log" class="log"></pre>
+      </details>
+    </div>
+  </main>
+
+  <!-- Unsaved changes bar -->
+  <div id="savebar" class="savebar hidden">
+    <span><strong id="savebar-count"></strong> not saved to the mouse yet. The cursor may pause briefly while saving.</span>
+    <div class="row">
+      <button id="btn-discard" class="btn ghost">Discard</button>
+      <button id="btn-apply" class="btn primary">Apply to mouse</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+
+  <script src="protocol.js"></script>
+  <script src="hid.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
