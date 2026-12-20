@@ -206,7 +206,10 @@ function renderBattery({ raw, percent }) {
   }
   $('battery-text').textContent = `${percent}%`;
   $('stat-battery').textContent = `${percent}%`;
-  $('stat-battery-sub').textContent = `Updated ${new Date().toLocaleTimeString()}`;
+  const coarse = raw <= 10;
+  $('stat-battery-sub').textContent = (coarse ? `Level ${raw}/10 (mouse reports in 10% steps) · ` : '') +
+    `updated ${new Date().toLocaleTimeString()}`;
+  $('battery').title = coarse ? `Battery level ${raw} of 10, as reported by the mouse` : 'Battery';
   fill.style.width = `${Math.max(4, percent)}%`;
   fill.style.background = percent <= 20 ? 'var(--accent)' : percent <= 40 ? 'var(--warn)' : 'var(--ok)';
 }
