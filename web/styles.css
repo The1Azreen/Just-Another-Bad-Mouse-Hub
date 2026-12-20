@@ -132,8 +132,22 @@ main { max-width: 1080px; margin: 24px auto; padding: 0 24px; display: grid; gap
   border-radius: 10px; padding: 8px; text-align: left; cursor: pointer; font: inherit; min-height: 54px;
 }
 .mbtn .n { font-weight: 650; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.macro-box { display: grid; gap: 6px; }
-.macro-steps { margin: 0; padding-left: 22px; font-size: 13px; max-height: 220px; overflow: auto; }
+.macro-box { display: grid; gap: 10px; }
+.macro-steps {
+  display: grid; gap: 4px; max-height: 340px; overflow: auto;
+  background: #171a21; border: 1px solid var(--line); border-radius: 8px; padding: 6px;
+}
+.step { display: grid; grid-template-columns: 26px 96px minmax(0, 1fr) 78px 22px 30px 30px 30px; gap: 6px; align-items: center; }
+.step select, .step input { padding: 4px 6px; min-width: 0; }
+.step-n { color: var(--muted); font-size: 12px; text-align: right; }
+.btn.icon { padding: 3px 0; width: 30px; text-align: center; }
+input[type="text"] {
+  background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
+  border-radius: 8px; padding: 7px 10px; font: inherit;
+}
+.button-editor input[type="text"] { background: #171a21; }
+.check.inline { margin: 0; font-size: 12px; }
+.button-editor label.check { display: flex; gap: 6px; align-items: center; }
 .mbtn .a { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mbtn.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .mbtn.changed .n::after { content: " •"; color: var(--warn); }

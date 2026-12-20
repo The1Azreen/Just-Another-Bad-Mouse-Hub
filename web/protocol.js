@@ -106,8 +106,8 @@ const M913 = (() => {
     { id: 'led_toggle', name: 'Lighting toggle', bytes: [0x08, 0x00, 0x00, 0x4d] },
     { id: 'profile', name: 'Profile switch', bytes: [0x09, 0x00, 0x00, 0x4c] },
     { id: 'key', name: 'Keyboard key…', bytes: [0x05, 0x00, 0x00, 0x50] },
-    // [0x06, slot, mode, ck]. Only offered for buttons that already have a macro.
-    { id: 'macro', name: 'Macro (keep current)', bytes: [0x06, 0x00, 0x01, 0x4e] },
+    // [0x06, slot, mode, ck]; mode 0x01 is what Redragon's software writes.
+    { id: 'macro', name: 'Macro…', bytes: [0x06, 0x00, 0x01, 0x4e] },
     { id: 'none', name: 'Disabled', bytes: [0x00, 0x00, 0x00, 0x55] },
   ];
   const actionFromBytes = (b) => {
@@ -187,6 +187,63 @@ const M913 = (() => {
   }
   /** Bytes in a macro slot that are actually used (header + events + checksum). */
   const macroUsedLength = (count) => MACRO_EVENTS_AT + 1 + count * 5 + 1;
+  const MACRO_MAX_EVENTS = Math.floor((MACRO_SIZE - MACRO_EVENTS_AT - 2) / 5); // 70
+  const MACRO_NAME_MAX = 15; // characters (30 bytes of UTF-16)
+
+  /** Bytes for a macro slot: name header, event count, events, checksum. */
+  function buildMacro(name, events) {
+    if (events.length > MACRO_MAX_EVENTS) throw new Error(`A macro can have at most ${MACRO_MAX_EVENTS} steps`);
+    const head = new Array(MACRO_EVENTS_AT).fill(0);
+    const chars = Array.from(name || '').slice(0, MACRO_NAME_MAX);
+    head[0] = chars.length * 2;
+    chars.forEach((ch, i) => {
+      const c = ch.charCodeAt(0);
+      head[1 + i * 2] = c & 0xff;
+      head[2 + i * 2] = (c >> 8) & 0xff;
+    });
+    const body = [events.length];
+    for (const e of events) {
+      const d = Math.max(0, Math.min(0xffff, Math.round(e.delay || 0)));
+      body.push(e.type, e.code, 0x00, d >> 8, d & 0xff);
+    }
+    return [...head, ...rec(...body)];
+  }
+
+  /** Problems that would make a macro misbehave (e.g. a key left held down). */
+  function checkMacro(events) {
+    if (!events.length) return 'The macro has no steps.';
+    if (events.length > MACRO_MAX_EVENTS) return `The macro has more than ${MACRO_MAX_EVENTS} steps.`;
+    const held = new Set();
+    for (const e of events) {
+      if (e.type === 0x81) held.add(e.code);
+      else if (e.type === 0x41) held.delete(e.code);
+    }
+    if (held.size) return `These keys are pressed but never released: ${[...held].map((c) => KEY_NAMES.get(c) || c).join(', ')}.`;
+    return null;
+  }
+
+  // KeyboardEvent.code -> HID usage, for recording macros.
+  const KEYBOARD_CODES = (() => {
+    const m = {};
+    for (let i = 0; i < 26; i++) m[`Key${String.fromCharCode(65 + i)}`] = 0x04 + i;
+    for (let i = 1; i <= 9; i++) m[`Digit${i}`] = 0x1d + i;
+    m.Digit0 = 0x27;
+    for (let i = 1; i <= 12; i++) m[`F${i}`] = 0x39 + i;
+    for (let i = 13; i <= 24; i++) m[`F${i}`] = 0x68 + i - 13;
+    for (let i = 1; i <= 9; i++) m[`Numpad${i}`] = 0x58 + i;
+    Object.assign(m, {
+      Enter: 0x28, Escape: 0x29, Backspace: 0x2a, Tab: 0x2b, Space: 0x2c, Minus: 0x2d, Equal: 0x2e,
+      BracketLeft: 0x2f, BracketRight: 0x30, Backslash: 0x31, Semicolon: 0x33, Quote: 0x34,
+      Backquote: 0x35, Comma: 0x36, Period: 0x37, Slash: 0x38, CapsLock: 0x39,
+      PrintScreen: 0x46, ScrollLock: 0x47, Pause: 0x48, Insert: 0x49, Home: 0x4a, PageUp: 0x4b,
+      Delete: 0x4c, End: 0x4d, PageDown: 0x4e, ArrowRight: 0x4f, ArrowLeft: 0x50, ArrowDown: 0x51,
+      ArrowUp: 0x52, NumLock: 0x53, NumpadDivide: 0x54, NumpadMultiply: 0x55, NumpadSubtract: 0x56,
+      NumpadAdd: 0x57, NumpadEnter: 0x58, Numpad0: 0x62, NumpadDecimal: 0x63, ContextMenu: 0x65,
+      ControlLeft: 0xe0, ShiftLeft: 0xe1, AltLeft: 0xe2, MetaLeft: 0xe3,
+      ControlRight: 0xe4, ShiftRight: 0xe5, AltRight: 0xe6, MetaRight: 0xe7,
+    });
+    return m;
+  })();
 
   // ---- lighting (experimental) --------------------------------------------
   const LED_MODES = [
@@ -202,6 +259,7 @@ const M913 = (() => {
     BUTTONS, ACTIONS, actionFromBytes, KEY_GROUPS, KEY_NAMES, MODIFIERS,
     buildKeyBlob, parseKeyBlob, LED_MODES,
     MACRO_SIZE, MACRO_EVENTS_AT, macroAddr, parseMacro, macroUsedLength,
+    MACRO_MAX_EVENTS, MACRO_NAME_MAX, buildMacro, checkMacro, KEYBOARD_CODES,
     checksum, rec, buildPacket,
   };
 })();

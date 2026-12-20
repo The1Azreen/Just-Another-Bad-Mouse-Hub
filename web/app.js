@@ -334,7 +334,8 @@ function renderButtons() {
     a.textContent = actionLabel(state.draft.buttons[idx]);
     b.title = a.textContent;
     b.append(n, a);
-    b.onclick = () => { state.selected = idx; renderButtons(); };
+    b.dataset.idx = idx;
+    b.onclick = () => { if (idx !== state.selected) stopRecording(); state.selected = idx; renderButtons(); };
     return b;
   };
   topOrder.forEach((i) => top.append(make(i)));
@@ -360,15 +361,18 @@ function renderEditor() {
   aLab.textContent = 'Action';
   const aSel = document.createElement('select');
   if (!action) aSel.add(new Option(actionLabel(btn), '__unknown', true, true));
-  const origIsMacro = M913.actionFromBytes(orig.bytes)?.id === 'macro';
-  for (const a of M913.ACTIONS) {
-    if (a.id === 'macro' && !origIsMacro) continue; // only existing macros can be kept
-    aSel.add(new Option(a.id === 'macro' ? `Macro: ${macroSummary(orig.macro)}` : a.name, a.id, false, action?.id === a.id));
-  }
+  for (const a of M913.ACTIONS) aSel.add(new Option(a.name, a.id, false, action?.id === a.id));
   aSel.onchange = () => {
+    stopRecording();
     const a = M913.ACTIONS.find((x) => x.id === aSel.value);
     if (!a) return;
-    if (a.id === 'macro') { state.draft.buttons[idx] = clone(orig); renderButtons(); renderSavebar(); return; }
+    if (a.id === 'macro') {
+      // Re-use the button's existing macro if it had one, otherwise start an empty one.
+      state.draft.buttons[idx] = M913.actionFromBytes(orig.bytes)?.id === 'macro' ? clone(orig) : newMacroButton(idx);
+      renderButtons();
+      renderSavebar();
+      return;
+    }
     let bytes = a.bytes.slice();
     if (a.id === 'fire' && orig.bytes[0] === 0x04) bytes = orig.bytes.slice(); // keep the mouse's own fire settings
     state.draft.buttons[idx] = {
@@ -386,14 +390,7 @@ function renderEditor() {
     const k = btn.key || { key: 0x04, mods: [] };
     const kLab = document.createElement('label');
     kLab.textContent = 'Key';
-    const kSel = document.createElement('select');
-    if (!M913.KEY_NAMES.has(k.key)) kSel.add(new Option(`0x${hex2(k.key)}`, k.key, true, true));
-    for (const [group, keys] of M913.KEY_GROUPS) {
-      const og = document.createElement('optgroup');
-      og.label = group;
-      for (const [name, code] of keys) og.append(new Option(name, code, false, code === k.key));
-      kSel.append(og);
-    }
+    const kSel = keySelect(k.key);
     kLab.append(kSel);
 
     const mLab = document.createElement('label');
@@ -418,27 +415,9 @@ function renderEditor() {
     ed.append(hint);
   }
 
-  if (action?.id === 'macro' && btn.macro) {
-    const m = btn.macro;
-    const box = document.createElement('div');
-    box.className = 'macro-box';
-    const title = document.createElement('div');
-    title.className = 'hint';
-    title.textContent = `Macro slot ${m.slot + 1}${m.name ? ` · “${m.name}”` : ''} · ${m.events.length} steps`;
-    const ol = document.createElement('ol');
-    ol.className = 'macro-steps';
-    for (const e of m.events.slice(0, 40)) {
-      const li = document.createElement('li');
-      const verb = e.type === 0x81 ? 'Press' : e.type === 0x41 ? 'Release' : `Event 0x${hex2(e.type)}`;
-      li.textContent = `${verb} ${codeName(e.code)}` + (e.delay ? ` (delay ${e.delay})` : '');
-      ol.append(li);
-    }
-    if (m.events.length > 40) { const li = document.createElement('li'); li.textContent = '…'; ol.append(li); }
-    const note = document.createElement('p');
-    note.className = 'hint';
-    note.textContent = 'This macro was probably set up in Redragon’s software. The app keeps it as it is; pick another action to replace it.';
-    box.append(title, ol, note);
-    ed.append(box);
+  if (action?.id === 'macro') {
+    if (!btn.macro) btn.macro = { slot: btn.bytes[1], name: '', events: [] };
+    renderMacroEditor(ed, idx, btn);
   }
 
   if (idx === 7 && action?.id !== 'left') {
@@ -452,9 +431,247 @@ function renderEditor() {
     const reset = document.createElement('button');
     reset.className = 'btn ghost small';
     reset.textContent = `Undo (was: ${actionLabel(orig)})`;
-    reset.onclick = () => { state.draft.buttons[idx] = clone(orig); renderButtons(); renderSavebar(); };
+    reset.onclick = () => { stopRecording(); state.draft.buttons[idx] = clone(orig); renderButtons(); renderSavebar(); };
     ed.append(reset);
   }
+}
+
+// ---------------------------------------------------------------- macro editor
+
+const DEFAULT_DELAY = 10;
+
+function keySelect(selected) {
+  const sel = document.createElement('select');
+  if (!M913.KEY_NAMES.has(selected)) sel.add(new Option(`0x${hex2(selected)}`, selected, true, true));
+  for (const [group, keys] of M913.KEY_GROUPS) {
+    const og = document.createElement('optgroup');
+    og.label = group;
+    for (const [name, code] of keys) og.append(new Option(name, code, false, code === selected));
+    sel.append(og);
+  }
+  return sel;
+}
+
+/** Macro slot for a button: its own index, unless another button already uses it. */
+function pickMacroSlot(idx) {
+  const used = new Set(state.draft.buttons
+    .filter((b, i) => i !== idx && M913.actionFromBytes(b.bytes)?.id === 'macro')
+    .map((b) => b.bytes[1]));
+  if (!used.has(idx)) return idx;
+  for (let s = 0; s < 16; s++) if (!used.has(s)) return s;
+  return idx;
+}
+
+function newMacroButton(idx) {
+  const slot = pickMacroSlot(idx);
+  const info = M913.BUTTONS[idx];
+  return {
+    bytes: M913.rec(0x06, slot, 0x01),
+    key: null,
+    macro: { slot, name: /^\d+$/.test(info.label) ? `Side ${info.label}` : info.label, events: [] },
+  };
+}
+
+function macroChanged() {
+  renderSavebar();
+  // refresh the label in the button grid without rebuilding the editor
+  renderButtonLabels();
+}
+
+function renderButtonLabels() {
+  document.querySelectorAll('.mbtn').forEach((b) => {
+    const idx = Number(b.dataset.idx);
+    const label = actionLabel(state.draft.buttons[idx]);
+    b.querySelector('.a').textContent = label;
+    b.title = label;
+    b.classList.toggle('changed', !same(state.draft.buttons[idx], state.dev.buttons[idx]));
+  });
+}
+
+function renderMacroEditor(ed, idx, btn) {
+  const m = btn.macro;
+  const box = document.createElement('div');
+  box.className = 'macro-box';
+
+  // name
+  const nLab = document.createElement('label');
+  nLab.textContent = `Name (stored on the mouse, up to ${M913.MACRO_NAME_MAX} characters)`;
+  const nIn = document.createElement('input');
+  nIn.type = 'text';
+  nIn.maxLength = M913.MACRO_NAME_MAX;
+  nIn.value = m.name;
+  nIn.oninput = () => { m.name = nIn.value; macroChanged(); };
+  nLab.append(nIn);
+  box.append(nLab);
+
+  // steps
+  const head = document.createElement('div');
+  head.className = 'row';
+  const count = document.createElement('span');
+  count.className = 'hint grow';
+  count.textContent = `${m.events.length} / ${M913.MACRO_MAX_EVENTS} steps · slot ${m.slot + 1}`;
+  head.append(count);
+  box.append(head);
+
+  const list = document.createElement('div');
+  list.className = 'macro-steps';
+  m.events.forEach((e, i) => {
+    const row = document.createElement('div');
+    row.className = 'step';
+    const num = document.createElement('span');
+    num.className = 'step-n';
+    num.textContent = i + 1;
+
+    const tSel = document.createElement('select');
+    tSel.add(new Option('Press', 0x81, false, e.type === 0x81));
+    tSel.add(new Option('Release', 0x41, false, e.type === 0x41));
+    if (e.type !== 0x81 && e.type !== 0x41) tSel.add(new Option(`0x${hex2(e.type)}`, e.type, true, true));
+    tSel.onchange = () => { e.type = Number(tSel.value); macroChanged(); };
+
+    const kSel = keySelect(e.code);
+    kSel.onchange = () => { e.code = Number(kSel.value); macroChanged(); };
+
+    const dIn = document.createElement('input');
+    dIn.type = 'number';
+    dIn.min = 0; dIn.max = 65535;
+    dIn.value = e.delay;
+    dIn.title = 'Wait after this step (assumed milliseconds)';
+    dIn.onchange = () => {
+      e.delay = Math.max(0, Math.min(65535, Math.round(Number(dIn.value) || 0)));
+      dIn.value = e.delay;
+      macroChanged();
+    };
+    const ms = document.createElement('span');
+    ms.className = 'hint';
+    ms.textContent = 'ms';
+
+    const tool = (label, title, fn, disabled = false) => {
+      const b = document.createElement('button');
+      b.className = 'btn ghost small icon';
+      b.textContent = label;
+      b.title = title;
+      b.disabled = disabled;
+      b.onclick = () => { fn(); renderEditor(); macroChanged(); };
+      return b;
+    };
+    row.append(num, tSel, kSel, dIn, ms,
+      tool('↑', 'Move up', () => m.events.splice(i - 1, 0, ...m.events.splice(i, 1)), i === 0),
+      tool('↓', 'Move down', () => m.events.splice(i + 1, 0, ...m.events.splice(i, 1)), i === m.events.length - 1),
+      tool('✕', 'Delete step', () => m.events.splice(i, 1)));
+    list.append(row);
+  });
+  if (!m.events.length) {
+    const empty = document.createElement('p');
+    empty.className = 'hint';
+    empty.textContent = 'No steps yet. Add key taps below, or press Record and type on your keyboard.';
+    list.append(empty);
+  }
+  box.append(list);
+
+  // add a key tap
+  const add = document.createElement('div');
+  add.className = 'row';
+  const addKey = keySelect(0x04);
+  const addBtn = document.createElement('button');
+  addBtn.className = 'btn small';
+  addBtn.textContent = '+ Add key tap';
+  addBtn.title = 'Adds a press and a release of this key';
+  addBtn.onclick = () => {
+    const code = Number(addKey.value);
+    if (m.events.length + 2 > M913.MACRO_MAX_EVENTS) return toast('The macro is full.', true);
+    m.events.push({ type: 0x81, code, delay: DEFAULT_DELAY }, { type: 0x41, code, delay: DEFAULT_DELAY });
+    renderEditor();
+    macroChanged();
+  };
+  add.append(addKey, addBtn);
+  box.append(add);
+
+  // recording
+  const rec = document.createElement('div');
+  rec.className = 'row';
+  const recBtn = document.createElement('button');
+  const recording = state.recording?.idx === idx;
+  recBtn.className = 'btn small' + (recording ? ' primary' : '');
+  recBtn.textContent = recording ? '■ Stop recording' : '● Record';
+  recBtn.onclick = () => { if (recording) stopRecording(); else startRecording(idx); renderEditor(); };
+  const delays = document.createElement('label');
+  delays.className = 'check inline';
+  const dCb = document.createElement('input');
+  dCb.type = 'checkbox';
+  dCb.checked = state.recordDelays;
+  dCb.onchange = () => { state.recordDelays = dCb.checked; };
+  delays.append(dCb, 'Record real delays');
+  const clear = document.createElement('button');
+  clear.className = 'btn ghost small';
+  clear.textContent = 'Clear all';
+  clear.disabled = !m.events.length;
+  clear.onclick = () => { m.events.length = 0; renderEditor(); macroChanged(); };
+  rec.append(recBtn, delays, clear);
+  box.append(rec);
+
+  if (recording) {
+    const r = document.createElement('p');
+    r.className = 'warn';
+    r.textContent = 'Recording: type on your keyboard. Each key press and release becomes a step. Click Stop when you’re done.';
+    box.append(r);
+  }
+
+  const problem = M913.checkMacro(m.events);
+  if (problem && m.events.length) {
+    const p = document.createElement('p');
+    p.className = 'warn';
+    p.textContent = problem;
+    box.append(p);
+  }
+
+  const note = document.createElement('p');
+  note.className = 'hint';
+  note.textContent = 'Delays are assumed to be milliseconds. To check, make a macro with a 1000 ms delay and time it.';
+  box.append(note);
+
+  ed.append(box);
+}
+
+// recording: capture keyboard events from the page while active
+state.recordDelays = true;
+state.recording = null;
+
+function startRecording(idx) {
+  stopRecording();
+  state.recording = { idx, last: 0 };
+  window.addEventListener('keydown', onRecordKey, true);
+  window.addEventListener('keyup', onRecordKey, true);
+}
+
+function stopRecording() {
+  if (!state.recording) return;
+  state.recording = null;
+  window.removeEventListener('keydown', onRecordKey, true);
+  window.removeEventListener('keyup', onRecordKey, true);
+}
+
+function onRecordKey(e) {
+  const r = state.recording;
+  if (!r) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  const code = M913.KEYBOARD_CODES[e.code];
+  if (code == null) return toast(`That key (${e.code}) can’t be recorded.`, true);
+  const m = state.draft.buttons[r.idx].macro;
+  if (!m) return stopRecording();
+  if (m.events.length >= M913.MACRO_MAX_EVENTS) {
+    stopRecording();
+    renderEditor();
+    return toast('The macro is full, so recording stopped.', true);
+  }
+  const now = performance.now();
+  const prev = m.events[m.events.length - 1];
+  if (prev && r.last) prev.delay = state.recordDelays ? Math.min(65535, Math.round(now - r.last)) : DEFAULT_DELAY;
+  r.last = now;
+  m.events.push({ type: e.type === 'keydown' ? 0x81 : 0x41, code, delay: DEFAULT_DELAY });
+  renderEditor();
+  macroChanged();
 }
 
 function renderLed() {
@@ -507,6 +724,21 @@ async function apply() {
   if (!L || !d) return;
   const A = M913.ADDR;
 
+  stopRecording();
+  const isMacro = (b) => M913.actionFromBytes(b.bytes)?.id === 'macro';
+  const macroWrites = [];
+  for (let i = 0; i < 16; i++) {
+    const b = d.buttons[i];
+    if (!isMacro(b) || same(b, o.buttons[i])) continue;
+    const problem = M913.checkMacro(b.macro?.events || []);
+    if (problem) {
+      state.selected = i;
+      renderButtons();
+      return toast(`${M913.BUTTONS[i].label.replace(/^(\d+)$/, 'Side button $1')}: ${problem} Nothing was saved.`, true);
+    }
+    macroWrites.push(b);
+  }
+
   const hasLeft = d.buttons.some((b) => M913.actionFromBytes(b.bytes)?.id === 'left');
   if (!hasLeft && !confirm('No button is set to Left click. You may not be able to click after saving. Save anyway?')) return;
 
@@ -520,6 +752,9 @@ async function apply() {
       if (M913.actionFromBytes(b.bytes)?.id === 'key' && b.key && !same(b, o.buttons[i])) {
         await L.writeRange(A.KEY_BLOBS + i * 0x20, M913.buildKeyBlob(b.key.key, b.key.mods || []));
       }
+    }
+    for (const b of macroWrites) {
+      await L.writeRange(M913.macroAddr(b.bytes[1]), M913.buildMacro(b.macro.name, b.macro.events));
     }
     if (btnChanged) await L.writeRange(A.BUTTONS, d.buttons.flatMap((b) => b.bytes));
 
@@ -646,7 +881,7 @@ function init() {
   $('btn-connect').onclick = onConnectClick;
   $('btn-reload').onclick = loadFromMouse;
   $('btn-apply').onclick = apply;
-  $('btn-discard').onclick = () => { state.draft = clone(state.dev); renderAll(); };
+  $('btn-discard').onclick = () => { stopRecording(); state.draft = clone(state.dev); renderAll(); };
   $('btn-backup').onclick = backup;
   $('file-restore').onchange = (e) => { restore(e.target.files[0]); e.target.value = ''; };
   $('btn-clear-log').onclick = () => { $('log').innerHTML = ''; };
