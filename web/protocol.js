@@ -115,6 +115,8 @@ const M913 = (() => {
     { group: 'Media', id: 'media_player', name: 'Open media player', bytes: [0x92, 0x01, 0x83, 0x01] },
     { group: 'Browser', id: 'www_back', name: 'Browser back', bytes: [0x92, 0x02, 0x24, 0x02] },
     { group: 'Browser', id: 'www_forward', name: 'Browser forward', bytes: [0x92, 0x02, 0x25, 0x02] },
+    { group: 'Browser', id: 'www_refresh', name: 'Browser refresh', bytes: [0x92, 0x02, 0x27, 0x02] },
+    { group: 'Browser', id: 'www_home', name: 'Browser home', bytes: [0x92, 0x02, 0x23, 0x02] },
     { group: 'DPI & mouse', id: 'dpi_up', name: 'DPI +', bytes: [0x02, 0x02, 0x00, 0x51] },
     { group: 'DPI & mouse', id: 'dpi_down', name: 'DPI −', bytes: [0x02, 0x03, 0x00, 0x50] },
     { group: 'DPI & mouse', id: 'dpi_cycle', name: 'DPI cycle', bytes: [0x02, 0x01, 0x00, 0x52] },
