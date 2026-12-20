@@ -137,7 +137,7 @@ main { max-width: 1080px; margin: 24px auto; padding: 0 24px; display: grid; gap
   display: grid; gap: 4px; max-height: 340px; overflow: auto;
   background: #171a21; border: 1px solid var(--line); border-radius: 8px; padding: 6px;
 }
-.step { display: grid; grid-template-columns: 26px 96px minmax(0, 1fr) 78px 22px 30px 30px 30px; gap: 6px; align-items: center; }
+.step { display: grid; grid-template-columns: 22px 124px minmax(0, 1fr) 70px 20px 30px 30px 30px; gap: 6px; align-items: center; }
 .step select, .step input { padding: 4px 6px; min-width: 0; }
 .step-n { color: var(--muted); font-size: 12px; text-align: right; }
 .btn.icon { padding: 3px 0; width: 30px; text-align: center; }
@@ -148,6 +148,11 @@ input[type="text"] {
 .button-editor input[type="text"] { background: #171a21; }
 .check.inline { margin: 0; font-size: 12px; }
 .button-editor label.check { display: flex; gap: 6px; align-items: center; }
+.record-pad {
+  border: 2px dashed var(--accent); border-radius: 10px; padding: 22px 16px; text-align: center;
+  color: var(--text); background: rgba(229, 72, 77, .08); cursor: crosshair; user-select: none;
+}
+.step select:first-of-type { min-width: 0; }
 .mbtn .a { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mbtn.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .mbtn.changed .n::after { content: " •"; color: var(--warn); }

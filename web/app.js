@@ -59,7 +59,8 @@ const codeName = (c) => M913.KEY_NAMES.get(c) || `0x${hex2(c)}`;
 function macroSummary(m) {
   if (!m) return 'Macro';
   if (m.empty) return 'Macro (empty)';
-  const presses = m.events.filter((e) => e.type === 0x81).map((e) => codeName(e.code));
+  const presses = m.events.filter((e) => M913.isPress(e.type))
+    .map((e) => (M913.isMouseEvent(e.type) ? M913.MOUSE_NAMES.get(e.code) || 'Mouse' : codeName(e.code)));
   if (!presses.length) return `Macro (${m.events.length} steps)`;
   return presses.length > 3 ? `${presses.slice(0, 3).join(', ')}…` : presses.join(', ');
 }
@@ -488,6 +489,63 @@ function renderButtonLabels() {
   });
 }
 
+function mouseSelect(selected) {
+  const sel = document.createElement('select');
+  if (!M913.MOUSE_NAMES.has(selected)) sel.add(new Option(`0x${hex2(selected)}`, selected, true, true));
+  for (const [name, code] of M913.MOUSE_BUTTONS) sel.add(new Option(name, code, false, code === selected));
+  return sel;
+}
+
+const STEP_TYPES = [
+  ['Key press', M913.EV.KEY_DOWN], ['Key release', M913.EV.KEY_UP],
+  ['Mouse press', M913.EV.MOUSE_DOWN], ['Mouse release', M913.EV.MOUSE_UP],
+];
+
+const clampDelay = (v) => Math.max(M913.MACRO_MIN_DELAY, Math.min(65535, Math.round(Number(v) || 0)));
+
+/** Repeat setting = third byte of the button binding [0x06, slot, repeat, ck]. */
+function renderRepeat(box, btn) {
+  const R = M913.MACRO_REPEAT;
+  const cur = btn.bytes[2];
+  const mode = cur === R.HOLD ? 'hold' : cur === R.UNTIL_KEY ? 'until' : cur > 1 ? 'count' : 'once';
+  const row = document.createElement('div');
+  row.className = 'row';
+  const lab = document.createElement('label');
+  lab.className = 'grow';
+  lab.textContent = 'When the button is pressed';
+  const sel = document.createElement('select');
+  [['once', 'Play once'], ['count', 'Play a number of times'], ['hold', 'Repeat while the button is held'],
+    ['until', 'Repeat until any key is pressed']].forEach(([v, n]) => sel.add(new Option(n, v, false, v === mode)));
+  lab.append(sel);
+  row.append(lab);
+
+  const set = (value) => {
+    btn.bytes = M913.rec(0x06, btn.bytes[1], value);
+    macroChanged();
+  };
+  if (mode === 'count') {
+    const cLab = document.createElement('label');
+    cLab.textContent = 'Times';
+    const n = document.createElement('input');
+    n.type = 'number';
+    n.min = 2; n.max = R.MAX_COUNT;
+    n.value = cur;
+    n.style.width = '80px';
+    n.onchange = () => {
+      const v = Math.max(2, Math.min(R.MAX_COUNT, Math.round(Number(n.value) || 2)));
+      n.value = v;
+      set(v);
+    };
+    cLab.append(n);
+    row.append(cLab);
+  }
+  sel.onchange = () => {
+    set({ once: 1, count: 2, hold: R.HOLD, until: R.UNTIL_KEY }[sel.value]);
+    renderEditor();
+  };
+  box.append(row);
+}
+
 function renderMacroEditor(ed, idx, btn) {
   const m = btn.macro;
   const box = document.createElement('div');
@@ -504,14 +562,13 @@ function renderMacroEditor(ed, idx, btn) {
   nLab.append(nIn);
   box.append(nLab);
 
+  renderRepeat(box, btn);
+
   // steps
-  const head = document.createElement('div');
-  head.className = 'row';
   const count = document.createElement('span');
-  count.className = 'hint grow';
+  count.className = 'hint';
   count.textContent = `${m.events.length} / ${M913.MACRO_MAX_EVENTS} steps · slot ${m.slot + 1}`;
-  head.append(count);
-  box.append(head);
+  box.append(count);
 
   const list = document.createElement('div');
   list.className = 'macro-steps';
@@ -523,24 +580,26 @@ function renderMacroEditor(ed, idx, btn) {
     num.textContent = i + 1;
 
     const tSel = document.createElement('select');
-    tSel.add(new Option('Press', 0x81, false, e.type === 0x81));
-    tSel.add(new Option('Release', 0x41, false, e.type === 0x41));
-    if (e.type !== 0x81 && e.type !== 0x41) tSel.add(new Option(`0x${hex2(e.type)}`, e.type, true, true));
-    tSel.onchange = () => { e.type = Number(tSel.value); macroChanged(); };
+    for (const [name, type] of STEP_TYPES) tSel.add(new Option(name, type, false, e.type === type));
+    if (!STEP_TYPES.some(([, t]) => t === e.type)) tSel.add(new Option(`0x${hex2(e.type)}`, e.type, true, true));
+    tSel.onchange = () => {
+      const type = Number(tSel.value);
+      const kindChanged = M913.isMouseEvent(type) !== M913.isMouseEvent(e.type);
+      e.type = type;
+      if (kindChanged) e.code = M913.isMouseEvent(type) ? 0x01 : 0x04;
+      renderEditor();
+      macroChanged();
+    };
 
-    const kSel = keySelect(e.code);
-    kSel.onchange = () => { e.code = Number(kSel.value); macroChanged(); };
+    const cSel = M913.isMouseEvent(e.type) ? mouseSelect(e.code) : keySelect(e.code);
+    cSel.onchange = () => { e.code = Number(cSel.value); macroChanged(); };
 
     const dIn = document.createElement('input');
     dIn.type = 'number';
-    dIn.min = 0; dIn.max = 65535;
+    dIn.min = M913.MACRO_MIN_DELAY; dIn.max = 65535;
     dIn.value = e.delay;
-    dIn.title = 'Wait after this step (assumed milliseconds)';
-    dIn.onchange = () => {
-      e.delay = Math.max(0, Math.min(65535, Math.round(Number(dIn.value) || 0)));
-      dIn.value = e.delay;
-      macroChanged();
-    };
+    dIn.title = `Wait after this step, in milliseconds (minimum ${M913.MACRO_MIN_DELAY})`;
+    dIn.onchange = () => { e.delay = clampDelay(dIn.value); dIn.value = e.delay; macroChanged(); };
     const ms = document.createElement('span');
     ms.className = 'hint';
     ms.textContent = 'ms';
@@ -554,7 +613,7 @@ function renderMacroEditor(ed, idx, btn) {
       b.onclick = () => { fn(); renderEditor(); macroChanged(); };
       return b;
     };
-    row.append(num, tSel, kSel, dIn, ms,
+    row.append(num, tSel, cSel, dIn, ms,
       tool('↑', 'Move up', () => m.events.splice(i - 1, 0, ...m.events.splice(i, 1)), i === 0),
       tool('↓', 'Move down', () => m.events.splice(i + 1, 0, ...m.events.splice(i, 1)), i === m.events.length - 1),
       tool('✕', 'Delete step', () => m.events.splice(i, 1)));
@@ -563,28 +622,30 @@ function renderMacroEditor(ed, idx, btn) {
   if (!m.events.length) {
     const empty = document.createElement('p');
     empty.className = 'hint';
-    empty.textContent = 'No steps yet. Add key taps below, or press Record and type on your keyboard.';
+    empty.textContent = 'No steps yet. Add key taps or clicks below, or press Record.';
     list.append(empty);
   }
   box.append(list);
 
-  // add a key tap
-  const add = document.createElement('div');
-  add.className = 'row';
-  const addKey = keySelect(0x04);
-  const addBtn = document.createElement('button');
-  addBtn.className = 'btn small';
-  addBtn.textContent = '+ Add key tap';
-  addBtn.title = 'Adds a press and a release of this key';
-  addBtn.onclick = () => {
-    const code = Number(addKey.value);
-    if (m.events.length + 2 > M913.MACRO_MAX_EVENTS) return toast('The macro is full.', true);
-    m.events.push({ type: 0x81, code, delay: DEFAULT_DELAY }, { type: 0x41, code, delay: DEFAULT_DELAY });
-    renderEditor();
-    macroChanged();
+  // quick add: key tap, mouse click
+  const addRow = (sel, label, down, up) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const b = document.createElement('button');
+    b.className = 'btn small';
+    b.textContent = label;
+    b.onclick = () => {
+      const code = Number(sel.value);
+      if (m.events.length + 2 > M913.MACRO_MAX_EVENTS) return toast('The macro is full.', true);
+      m.events.push({ type: down, code, delay: DEFAULT_DELAY }, { type: up, code, delay: DEFAULT_DELAY });
+      renderEditor();
+      macroChanged();
+    };
+    row.append(sel, b);
+    box.append(row);
   };
-  add.append(addKey, addBtn);
-  box.append(add);
+  addRow(keySelect(0x04), '+ Add key tap', M913.EV.KEY_DOWN, M913.EV.KEY_UP);
+  addRow(mouseSelect(0x01), '+ Add click', M913.EV.MOUSE_DOWN, M913.EV.MOUSE_UP);
 
   // recording
   const rec = document.createElement('div');
@@ -610,10 +671,14 @@ function renderMacroEditor(ed, idx, btn) {
   box.append(rec);
 
   if (recording) {
-    const r = document.createElement('p');
-    r.className = 'warn';
-    r.textContent = 'Recording: type on your keyboard. Each key press and release becomes a step. Click Stop when you’re done.';
-    box.append(r);
+    const pad = document.createElement('div');
+    pad.className = 'record-pad';
+    pad.textContent = 'Recording: type on your keyboard, and click inside this box to record mouse buttons (left, right, middle, back, forward). Click Stop when you’re done.';
+    pad.addEventListener('mousedown', onRecordMouse);
+    pad.addEventListener('mouseup', onRecordMouse);
+    pad.addEventListener('contextmenu', (e) => e.preventDefault());
+    pad.addEventListener('auxclick', (e) => e.preventDefault());
+    box.append(pad);
   }
 
   const problem = M913.checkMacro(m.events);
@@ -626,13 +691,13 @@ function renderMacroEditor(ed, idx, btn) {
 
   const note = document.createElement('p');
   note.className = 'hint';
-  note.textContent = 'Delays are assumed to be milliseconds. To check, make a macro with a 1000 ms delay and time it.';
+  note.textContent = `Delays are in milliseconds; the mouse doesn’t go below ${M913.MACRO_MIN_DELAY} ms.`;
   box.append(note);
 
   ed.append(box);
 }
 
-// recording: capture keyboard events from the page while active
+// recording: capture keyboard events (whole page) and mouse buttons (record pad) while active
 state.recordDelays = true;
 state.recording = null;
 
@@ -650,15 +715,9 @@ function stopRecording() {
   window.removeEventListener('keyup', onRecordKey, true);
 }
 
-function onRecordKey(e) {
+function recordEvent(type, code) {
   const r = state.recording;
-  if (!r) return;
-  e.preventDefault();
-  e.stopPropagation();
-  if (e.repeat) return;
-  const code = M913.KEYBOARD_CODES[e.code];
-  if (code == null) return toast(`That key (${e.code}) can’t be recorded.`, true);
-  const m = state.draft.buttons[r.idx].macro;
+  const m = r && state.draft.buttons[r.idx].macro;
   if (!m) return stopRecording();
   if (m.events.length >= M913.MACRO_MAX_EVENTS) {
     stopRecording();
@@ -667,11 +726,32 @@ function onRecordKey(e) {
   }
   const now = performance.now();
   const prev = m.events[m.events.length - 1];
-  if (prev && r.last) prev.delay = state.recordDelays ? Math.min(65535, Math.round(now - r.last)) : DEFAULT_DELAY;
+  if (prev && r.last) prev.delay = state.recordDelays ? clampDelay(now - r.last) : DEFAULT_DELAY;
   r.last = now;
-  m.events.push({ type: e.type === 'keydown' ? 0x81 : 0x41, code, delay: DEFAULT_DELAY });
+  m.events.push({ type, code, delay: DEFAULT_DELAY });
   renderEditor();
   macroChanged();
+}
+
+function onRecordKey(e) {
+  if (!state.recording) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (e.repeat) return;
+  const code = M913.KEYBOARD_CODES[e.code];
+  if (code == null) return toast(`That key (${e.code}) can’t be recorded.`, true);
+  recordEvent(e.type === 'keydown' ? M913.EV.KEY_DOWN : M913.EV.KEY_UP, code);
+}
+
+// MouseEvent.button -> mouse bitmask used in macros
+const MOUSE_EVENT_BUTTONS = { 0: 0x01, 1: 0x04, 2: 0x02, 3: 0x08, 4: 0x10 };
+
+function onRecordMouse(e) {
+  if (!state.recording) return;
+  e.preventDefault(); // also stops back/forward from navigating
+  const code = MOUSE_EVENT_BUTTONS[e.button];
+  if (code == null) return;
+  recordEvent(e.type === 'mousedown' ? M913.EV.MOUSE_DOWN : M913.EV.MOUSE_UP, code);
 }
 
 function renderLed() {

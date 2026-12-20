@@ -189,6 +189,20 @@ const M913 = (() => {
   const macroUsedLength = (count) => MACRO_EVENTS_AT + 1 + count * 5 + 1;
   const MACRO_MAX_EVENTS = Math.floor((MACRO_SIZE - MACRO_EVENTS_AT - 2) / 5); // 70
   const MACRO_NAME_MAX = 15; // characters (30 bytes of UTF-16)
+  const MACRO_MIN_DELAY = 3; // ms; Redragon's software never stores less
+
+  // Event type = 0x80 (press) or 0x40 (release), OR'd with the kind:
+  // kind 1 = keyboard key (code = HID usage), kind 4 = mouse button (code = bitmask).
+  // Source for the mouse kind: Qehbr/m913-ctl, confirmed there by device readback.
+  const EV = { KEY_DOWN: 0x81, KEY_UP: 0x41, MOUSE_DOWN: 0x84, MOUSE_UP: 0x44 };
+  const isMouseEvent = (type) => (type & 0x0f) === 0x04;
+  const isPress = (type) => (type & 0x80) !== 0;
+  const MOUSE_BUTTONS = [['Left click', 0x01], ['Right click', 0x02], ['Middle click', 0x04],
+    ['Back (Mouse 4)', 0x08], ['Forward (Mouse 5)', 0x10]];
+  const MOUSE_NAMES = new Map(MOUSE_BUTTONS.map(([n, c]) => [c, n]));
+
+  // Third byte of a macro button binding [0x06, slot, repeat, ck].
+  const MACRO_REPEAT = { HOLD: 0xfe, UNTIL_KEY: 0xff, MAX_COUNT: 0xfd };
 
   /** Bytes for a macro slot: name header, event count, events, checksum. */
   function buildMacro(name, events) {
@@ -203,7 +217,7 @@ const M913 = (() => {
     });
     const body = [events.length];
     for (const e of events) {
-      const d = Math.max(0, Math.min(0xffff, Math.round(e.delay || 0)));
+      const d = Math.max(MACRO_MIN_DELAY, Math.min(0xffff, Math.round(e.delay || 0)));
       body.push(e.type, e.code, 0x00, d >> 8, d & 0xff);
     }
     return [...head, ...rec(...body)];
@@ -213,12 +227,15 @@ const M913 = (() => {
   function checkMacro(events) {
     if (!events.length) return 'The macro has no steps.';
     if (events.length > MACRO_MAX_EVENTS) return `The macro has more than ${MACRO_MAX_EVENTS} steps.`;
-    const held = new Set();
+    const held = new Map(); // "k4" / "m1" -> display name
     for (const e of events) {
-      if (e.type === 0x81) held.add(e.code);
-      else if (e.type === 0x41) held.delete(e.code);
+      const mouse = isMouseEvent(e.type);
+      const id = (mouse ? 'm' : 'k') + e.code;
+      const name = mouse ? (MOUSE_NAMES.get(e.code) || `mouse 0x${e.code.toString(16)}`) : (KEY_NAMES.get(e.code) || `0x${e.code.toString(16)}`);
+      if (isPress(e.type)) held.set(id, name);
+      else held.delete(id);
     }
-    if (held.size) return `These keys are pressed but never released: ${[...held].map((c) => KEY_NAMES.get(c) || c).join(', ')}.`;
+    if (held.size) return `These are pressed but never released: ${[...held.values()].join(', ')}.`;
     return null;
   }
 
@@ -260,6 +277,7 @@ const M913 = (() => {
     buildKeyBlob, parseKeyBlob, LED_MODES,
     MACRO_SIZE, MACRO_EVENTS_AT, macroAddr, parseMacro, macroUsedLength,
     MACRO_MAX_EVENTS, MACRO_NAME_MAX, buildMacro, checkMacro, KEYBOARD_CODES,
+    MACRO_MIN_DELAY, EV, isMouseEvent, isPress, MOUSE_BUTTONS, MOUSE_NAMES, MACRO_REPEAT,
     checksum, rec, buildPacket,
   };
 })();

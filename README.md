@@ -5,7 +5,7 @@ A small local web app for configuring a Redragon M913 Impact Elite (2.4 GHz rece
 - Battery percentage, refreshed every minute
 - 5 DPI levels (100–16000), which levels are enabled, and each level's indicator colour
 - Remapping all 16 buttons: mouse clicks, back and forward, DPI up/down/cycle, fire, profile switch, keyboard keys, macros, or disabled
-- A macro editor: add key taps, record from the keyboard, reorder steps, and set delays
+- A macro editor: key taps and mouse clicks, recording from the keyboard and mouse, reordering steps, delays, and repeat modes (once, a number of times, while held, until another key)
 - Polling rate and lighting (experimental)
 - Backup and restore of the mouse's settings to a JSON file
 - A diagnostics panel with a raw packet log
@@ -36,6 +36,6 @@ Redragon doesn't publish this protocol. It comes from the community reverse-engi
 
 - DPI, buttons and battery follow that work closely. Lighting, polling rate and key combinations with modifiers are informed guesses, and the UI marks them experimental.
 - Changes are saved to the active onboard profile only.
-- Macros store up to 70 keyboard steps. Mouse clicks inside macros aren't supported. The delay unit is assumed to be milliseconds.
+- Macros store up to 70 steps, with delays in milliseconds (minimum 3). The format for mouse clicks and repeat modes comes from [Qehbr/m913-ctl](https://github.com/Qehbr/m913-ctl). Mouse movement and scrolling inside macros aren't supported.
 - Saving can freeze the cursor for a moment, so don't apply changes mid-game.
 - Take a backup before experimenting.
