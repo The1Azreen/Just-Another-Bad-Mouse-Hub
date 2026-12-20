@@ -145,7 +145,9 @@ class MouseLink {
   async battery() {
     const r = await this.request(M913.buildPacket(M913.CMD.BATTERY), { quiet: true });
     if (!r) throw new Error('No reply to battery query');
+    // Reply data: [level 0..10, plugged-in flag]. The flag reads 01 with the cable in.
     const raw = r[6];
-    return { raw, percent: raw <= 10 ? raw * 10 : (raw <= 100 ? raw : null) };
+    const charging = r[5] >= 2 && r[7] === 0x01;
+    return { raw, charging, percent: raw <= 10 ? raw * 10 : (raw <= 100 ? raw : null) };
   }
 }

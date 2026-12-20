@@ -54,7 +54,11 @@ const M913 = (() => {
     LED_EFFECT: 0x005c, // [effect, ck]
     BUTTONS: 0x0060, // 16 x [a, b, c, ck]
     KEY_BLOBS: 0x0100, // 16 x 0x20 bytes, keyboard-key action per button
+    MACROS: 0x0300, // macro slots, MACRO_SIZE bytes each
   };
+  const MACRO_SIZE = 0x180;
+  const MACRO_EVENTS_AT = 0x1f; // [count] then 5-byte events, then checksum
+  const macroAddr = (slot) => ADDR.MACROS + slot * MACRO_SIZE;
 
   const REPORT_RATES = { 0x01: 1000, 0x02: 500, 0x04: 250, 0x08: 125 };
 
@@ -102,10 +106,13 @@ const M913 = (() => {
     { id: 'led_toggle', name: 'Lighting toggle', bytes: [0x08, 0x00, 0x00, 0x4d] },
     { id: 'profile', name: 'Profile switch', bytes: [0x09, 0x00, 0x00, 0x4c] },
     { id: 'key', name: 'Keyboard key…', bytes: [0x05, 0x00, 0x00, 0x50] },
+    // [0x06, slot, mode, ck]. Only offered for buttons that already have a macro.
+    { id: 'macro', name: 'Macro (keep current)', bytes: [0x06, 0x00, 0x01, 0x4e] },
     { id: 'none', name: 'Disabled', bytes: [0x00, 0x00, 0x00, 0x55] },
   ];
   const actionFromBytes = (b) => {
     if (b[0] === 0x04) return ACTIONS.find((a) => a.id === 'fire'); // fire carries parameters
+    if (b[0] === 0x06) return ACTIONS.find((a) => a.id === 'macro'); // byte 1 = macro slot
     return ACTIONS.find((a) => a.bytes.every((v, i) => v === b[i])) || null;
   };
 
@@ -156,6 +163,31 @@ const M913 = (() => {
     return { key: presses[presses.length - 1], mods: presses.slice(0, -1) };
   }
 
+  /**
+   * Macro slot (as written by Redragon's software):
+   *   [0]      name length in bytes, [1..] name in UTF-16LE (up to 30 bytes)
+   *   [0x1f]   event count
+   *   [0x20..] events of 5 bytes: [type, code, ?, delay hi, delay lo]
+   *            type 0x81 = key down, 0x41 = key up
+   *   then a checksum byte over count + events.
+   */
+  function parseMacro(bytes) {
+    const nameLen = Math.min(bytes[0], 30);
+    let name = '';
+    for (let i = 0; i + 1 < nameLen; i += 2) name += String.fromCharCode(bytes[1 + i] | (bytes[2 + i] << 8));
+    const count = bytes[MACRO_EVENTS_AT];
+    if (count === 0xff) return { name, events: [], empty: true };
+    const events = [];
+    for (let i = 0; i < count; i++) {
+      const o = MACRO_EVENTS_AT + 1 + i * 5;
+      if (o + 5 > bytes.length) break;
+      events.push({ type: bytes[o], code: bytes[o + 1], delay: (bytes[o + 3] << 8) | bytes[o + 4] });
+    }
+    return { name, events };
+  }
+  /** Bytes in a macro slot that are actually used (header + events + checksum). */
+  const macroUsedLength = (count) => MACRO_EVENTS_AT + 1 + count * 5 + 1;
+
   // ---- lighting (experimental) --------------------------------------------
   const LED_MODES = [
     { id: 'off', name: 'Off' },
@@ -169,6 +201,7 @@ const M913 = (() => {
     DPI_CODES, DPI_VALUES, dpiToCode, codeToDpi,
     BUTTONS, ACTIONS, actionFromBytes, KEY_GROUPS, KEY_NAMES, MODIFIERS,
     buildKeyBlob, parseKeyBlob, LED_MODES,
+    MACRO_SIZE, MACRO_EVENTS_AT, macroAddr, parseMacro, macroUsedLength,
     checksum, rec, buildPacket,
   };
 })();

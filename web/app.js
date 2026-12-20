@@ -53,10 +53,22 @@ function keyLabel(k) {
   return [...mods, M913.KEY_NAMES.get(k.key) || `0x${hex2(k.key)}`].join(' + ');
 }
 
+const codeName = (c) => M913.KEY_NAMES.get(c) || `0x${hex2(c)}`;
+
+/** Short summary of a macro: the keys it presses, in order. */
+function macroSummary(m) {
+  if (!m) return 'Macro';
+  if (m.empty) return 'Macro (empty)';
+  const presses = m.events.filter((e) => e.type === 0x81).map((e) => codeName(e.code));
+  if (!presses.length) return `Macro (${m.events.length} steps)`;
+  return presses.length > 3 ? `${presses.slice(0, 3).join(', ')}…` : presses.join(', ');
+}
+
 function actionLabel(btn) {
   const a = M913.actionFromBytes(btn.bytes);
   if (!a) return `Unknown (${btn.bytes.map(hex2).join(' ')})`;
   if (a.id === 'key') return keyLabel(btn.key);
+  if (a.id === 'macro') return `Macro: ${macroSummary(btn.macro)}`;
   return a.name;
 }
 
@@ -66,7 +78,9 @@ const FILTERS = [0xff01, 0xff02, 0xff03, 0xff04].map((usagePage) => ({ vendorId:
 
 async function findConfigDevice(extra = []) {
   const granted = await navigator.hid.getDevices();
-  return [...extra, ...granted].find((d) => d.vendorId === M913.VENDOR_ID && MouseLink.isConfigInterface(d)) || null;
+  const found = [...extra, ...granted].filter((d) => d.vendorId === M913.VENDOR_ID && MouseLink.isConfigInterface(d));
+  // Prefer the USB cable: while it is plugged in, the receiver reports the mouse as not linked.
+  return found.find((d) => d.productId === 0xfa08) || found[0] || null;
 }
 
 async function connect(device) {
@@ -152,11 +166,14 @@ async function loadFromMouse() {
     }
     for (let i = 0; i < 16; i++) {
       const bytes = m.slice(M913.ADDR.BUTTONS + i * 4, M913.ADDR.BUTTONS + i * 4 + 4);
-      let key = null;
-      if (M913.actionFromBytes(bytes)?.id === 'key') {
-        key = M913.parseKeyBlob(await L.readRange(M913.ADDR.KEY_BLOBS + i * 0x20, 20));
+      const kind = M913.actionFromBytes(bytes)?.id;
+      const entry = { bytes, key: null };
+      if (kind === 'key') {
+        entry.key = M913.parseKeyBlob(await L.readRange(M913.ADDR.KEY_BLOBS + i * 0x20, 20));
+      } else if (kind === 'macro') {
+        entry.macro = await readMacro(L, bytes[1]);
       }
-      dev.buttons.push({ bytes, key });
+      dev.buttons.push(entry);
     }
     state.dev = dev;
     state.draft = clone(dev);
@@ -168,6 +185,21 @@ async function loadFromMouse() {
   } finally {
     setBusy(false);
   }
+}
+
+/** Raw bytes of a macro slot, only as far as it is used. */
+async function readMacroBytes(L, slot) {
+  const base = M913.macroAddr(slot);
+  const head = await L.readRange(base, M913.MACRO_EVENTS_AT + 1);
+  const count = head[M913.MACRO_EVENTS_AT];
+  if (count === 0xff || count === 0) return head;
+  const maxEvents = Math.floor((M913.MACRO_SIZE - M913.MACRO_EVENTS_AT - 2) / 5);
+  const len = M913.macroUsedLength(Math.min(count, maxEvents));
+  return head.concat(await L.readRange(base + head.length, len - head.length));
+}
+
+async function readMacro(L, slot) {
+  return { slot, ...M913.parseMacro(await readMacroBytes(L, slot)) };
 }
 
 /** Battery + active DPI. Read-only; runs every minute. */
@@ -196,8 +228,10 @@ function renderAll() {
   renderSavebar();
 }
 
-function renderBattery({ raw, percent }) {
+function renderBattery({ raw, percent, charging }) {
   const fill = $('battery-fill');
+  $('battery').classList.toggle('charging', !!charging);
+  $('stat-battery-label').textContent = charging ? 'Battery · ⚡ Charging' : 'Battery';
   if (percent == null) {
     $('battery-text').textContent = '?';
     $('stat-battery').textContent = '?';
@@ -209,7 +243,8 @@ function renderBattery({ raw, percent }) {
   const coarse = raw <= 10;
   $('stat-battery-sub').textContent = (coarse ? `Level ${raw}/10 (mouse reports in 10% steps) · ` : '') +
     `updated ${new Date().toLocaleTimeString()}`;
-  $('battery').title = coarse ? `Battery level ${raw} of 10, as reported by the mouse` : 'Battery';
+  $('battery').title = (coarse ? `Battery level ${raw} of 10, as reported by the mouse` : 'Battery') +
+    (charging ? ' — cable plugged in, charging' : '');
   fill.style.width = `${Math.max(4, percent)}%`;
   fill.style.background = percent <= 20 ? 'var(--accent)' : percent <= 40 ? 'var(--warn)' : 'var(--ok)';
 }
@@ -297,6 +332,7 @@ function renderButtons() {
     const a = document.createElement('span');
     a.className = 'a';
     a.textContent = actionLabel(state.draft.buttons[idx]);
+    b.title = a.textContent;
     b.append(n, a);
     b.onclick = () => { state.selected = idx; renderButtons(); };
     return b;
@@ -324,10 +360,15 @@ function renderEditor() {
   aLab.textContent = 'Action';
   const aSel = document.createElement('select');
   if (!action) aSel.add(new Option(actionLabel(btn), '__unknown', true, true));
-  for (const a of M913.ACTIONS) aSel.add(new Option(a.name, a.id, false, action?.id === a.id));
+  const origIsMacro = M913.actionFromBytes(orig.bytes)?.id === 'macro';
+  for (const a of M913.ACTIONS) {
+    if (a.id === 'macro' && !origIsMacro) continue; // only existing macros can be kept
+    aSel.add(new Option(a.id === 'macro' ? `Macro: ${macroSummary(orig.macro)}` : a.name, a.id, false, action?.id === a.id));
+  }
   aSel.onchange = () => {
     const a = M913.ACTIONS.find((x) => x.id === aSel.value);
     if (!a) return;
+    if (a.id === 'macro') { state.draft.buttons[idx] = clone(orig); renderButtons(); renderSavebar(); return; }
     let bytes = a.bytes.slice();
     if (a.id === 'fire' && orig.bytes[0] === 0x04) bytes = orig.bytes.slice(); // keep the mouse's own fire settings
     state.draft.buttons[idx] = {
@@ -375,6 +416,29 @@ function renderEditor() {
     hint.className = 'hint';
     hint.textContent = 'Single keys use the known format. Key combinations use the same format with extra key events, and may not work on every firmware.';
     ed.append(hint);
+  }
+
+  if (action?.id === 'macro' && btn.macro) {
+    const m = btn.macro;
+    const box = document.createElement('div');
+    box.className = 'macro-box';
+    const title = document.createElement('div');
+    title.className = 'hint';
+    title.textContent = `Macro slot ${m.slot + 1}${m.name ? ` · “${m.name}”` : ''} · ${m.events.length} steps`;
+    const ol = document.createElement('ol');
+    ol.className = 'macro-steps';
+    for (const e of m.events.slice(0, 40)) {
+      const li = document.createElement('li');
+      const verb = e.type === 0x81 ? 'Press' : e.type === 0x41 ? 'Release' : `Event 0x${hex2(e.type)}`;
+      li.textContent = `${verb} ${codeName(e.code)}` + (e.delay ? ` (delay ${e.delay})` : '');
+      ol.append(li);
+    }
+    if (m.events.length > 40) { const li = document.createElement('li'); li.textContent = '…'; ol.append(li); }
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = 'This macro was probably set up in Redragon’s software. The app keeps it as it is; pick another action to replace it.';
+    box.append(title, ol, note);
+    ed.append(box);
   }
 
   if (idx === 7 && action?.id !== 'left') {
@@ -506,12 +570,20 @@ async function backup() {
   try {
     const low = await L.readRange(0x0000, 0xa0);
     const blobs = await L.readRange(0x0100, 0x200);
+    const macros = {};
+    for (let i = 0; i < 16; i++) {
+      const b = low.slice(0x60 + i * 4, 0x64 + i * 4);
+      if (M913.actionFromBytes(b)?.id === 'macro' && !(b[1] in macros)) {
+        macros[b[1]] = (await readMacroBytes(L, b[1])).map(hex2).join('');
+      }
+    }
     const data = {
       app: 'Just Another Bad Mouse Hub',
       device: 'Redragon M913',
       productId: L.device.productId,
       created: new Date().toISOString(),
       regions: { '0x0000': low.map(hex2).join(''), '0x0100': blobs.map(hex2).join('') },
+      macros, // slot -> used bytes of that macro slot
     };
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -531,18 +603,26 @@ async function restore(file) {
   if (!L || !file) return;
   let low;
   let blobs;
+  const macros = [];
   try {
     const data = JSON.parse(await file.text());
     const parse = (s) => (s.match(/../g) || []).map((h) => parseInt(h, 16));
     low = parse(data.regions['0x0000']);
     blobs = parse(data.regions['0x0100']);
     if (low.length !== 0xa0 || blobs.length !== 0x200 || low.some(Number.isNaN) || blobs.some(Number.isNaN)) throw new Error('wrong size');
+    for (const [slot, hexStr] of Object.entries(data.macros || {})) {
+      const bytes = parse(hexStr);
+      const s = Number(slot);
+      if (!Number.isInteger(s) || s < 0 || s > 15 || bytes.length > M913.MACRO_SIZE || bytes.some(Number.isNaN)) throw new Error(`bad macro ${slot}`);
+      macros.push([s, bytes]);
+    }
   } catch (e) {
     return toast(`That file is not a valid backup (${e.message}).`, true);
   }
   if (!confirm(`Restore settings from ${file.name}? This overwrites DPI, buttons, lighting and polling rate on the mouse.`)) return;
   setBusy(true);
   try {
+    for (const [slot, bytes] of macros) await L.writeRange(M913.macroAddr(slot), bytes);
     for (let i = 0; i < 16; i++) {
       const bytes = low.slice(0x60 + i * 4, 0x64 + i * 4);
       if (M913.actionFromBytes(bytes)?.id === 'key') {

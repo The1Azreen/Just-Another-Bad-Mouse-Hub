@@ -59,6 +59,10 @@ h3 { font-size: 13px; color: var(--muted); margin: 14px 0 6px; text-transform: u
   background: var(--muted); border-radius: 0 2px 2px 0;
 }
 .battery-fill { height: 100%; width: 0; background: var(--ok); border-radius: 1px; transition: width .4s; }
+.battery .bolt { display: none; color: var(--warn); }
+.battery.charging .bolt { display: inline; }
+.battery.charging .battery-fill { animation: charge 1.6s ease-in-out infinite; }
+@keyframes charge { 50% { opacity: .45; } }
 
 /* buttons */
 .btn {
@@ -117,15 +121,19 @@ main { max-width: 1080px; margin: 24px auto; padding: 0 24px; display: grid; gap
 .dpi-row input[type="number"] { width: 100%; }
 
 /* button map */
-.buttons-layout { display: grid; grid-template-columns: 320px 1fr; gap: 22px; }
+/* minmax(0, …) lets long labels shrink and ellipsize instead of widening the grid */
+.buttons-layout { display: grid; grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 22px; }
+.mouse-map { min-width: 0; }
 .map-label { color: var(--muted); font-size: 12px; margin: 4px 0 6px; }
-.map-top { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
-.map-side { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.map-top { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+.map-side { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .mbtn {
-  background: var(--panel-2); border: 1px solid var(--line); color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line); color: var(--text); min-width: 0;
   border-radius: 10px; padding: 8px; text-align: left; cursor: pointer; font: inherit; min-height: 54px;
 }
-.mbtn .n { font-weight: 650; display: block; }
+.mbtn .n { font-weight: 650; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.macro-box { display: grid; gap: 6px; }
+.macro-steps { margin: 0; padding-left: 22px; font-size: 13px; max-height: 220px; overflow: auto; }
 .mbtn .a { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mbtn.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .mbtn.changed .n::after { content: " •"; color: var(--warn); }

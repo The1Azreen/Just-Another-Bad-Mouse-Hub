@@ -18,6 +18,7 @@
     <div class="topbar-right">
       <div id="battery" class="battery hidden" title="Battery">
         <div class="battery-body"><div id="battery-fill" class="battery-fill"></div></div>
+        <span class="bolt" aria-label="Charging">⚡</span>
         <span id="battery-text">--%</span>
       </div>
       <button id="btn-connect" class="btn primary">Connect mouse</button>
@@ -43,7 +44,7 @@
       <!-- Overview -->
       <section class="stats">
         <div class="stat">
-          <span class="stat-label">Battery</span>
+          <span id="stat-battery-label" class="stat-label">Battery</span>
           <span id="stat-battery" class="stat-value">--</span>
           <span id="stat-battery-sub" class="stat-sub muted"></span>
         </div>
