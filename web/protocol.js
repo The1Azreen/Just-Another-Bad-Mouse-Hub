@@ -91,29 +91,42 @@ const M913 = (() => {
     { idx: 14, id: 'side11', label: '11' }, { idx: 15, id: 'side12', label: '12' },
   ];
 
-  // 4-byte action codes (last byte is the record checksum).
+  // 4-byte action codes. For most, the last byte is the record checksum.
+  // Media codes (0x92) carry a HID consumer usage instead: [0x92, hi, lo, hi].
+  // Fire, triple click and media codes are from Qehbr/m913-ctl.
   const ACTIONS = [
-    { id: 'left', name: 'Left click', bytes: [0x01, 0x01, 0x00, 0x53] },
-    { id: 'right', name: 'Right click', bytes: [0x01, 0x02, 0x00, 0x52] },
-    { id: 'middle', name: 'Middle click', bytes: [0x01, 0x04, 0x00, 0x50] },
-    { id: 'back', name: 'Back (Mouse 4)', bytes: [0x01, 0x08, 0x00, 0x4c] },
-    { id: 'forward', name: 'Forward (Mouse 5)', bytes: [0x01, 0x10, 0x00, 0x44] },
-    { id: 'dpi_up', name: 'DPI +', bytes: [0x02, 0x02, 0x00, 0x51] },
-    { id: 'dpi_down', name: 'DPI −', bytes: [0x02, 0x03, 0x00, 0x50] },
-    { id: 'dpi_cycle', name: 'DPI cycle', bytes: [0x02, 0x01, 0x00, 0x52] },
-    { id: 'fire', name: 'Fire (rapid click)', bytes: [0x04, 0x14, 0x03, 0x3a] },
-    { id: 'rate_cycle', name: 'Polling rate cycle', bytes: [0x07, 0x00, 0x00, 0x4e] },
-    { id: 'led_toggle', name: 'Lighting toggle', bytes: [0x08, 0x00, 0x00, 0x4d] },
-    { id: 'profile', name: 'Profile switch', bytes: [0x09, 0x00, 0x00, 0x4c] },
-    { id: 'key', name: 'Keyboard key…', bytes: [0x05, 0x00, 0x00, 0x50] },
-    // [0x06, slot, mode, ck]; mode 0x01 is what Redragon's software writes.
-    { id: 'macro', name: 'Macro…', bytes: [0x06, 0x00, 0x01, 0x4e] },
-    { id: 'none', name: 'Disabled', bytes: [0x00, 0x00, 0x00, 0x55] },
+    { group: 'Mouse', id: 'left', name: 'Left click', bytes: [0x01, 0x01, 0x00, 0x53] },
+    { group: 'Mouse', id: 'right', name: 'Right click', bytes: [0x01, 0x02, 0x00, 0x52] },
+    { group: 'Mouse', id: 'middle', name: 'Middle click', bytes: [0x01, 0x04, 0x00, 0x50] },
+    { group: 'Mouse', id: 'back', name: 'Back (Mouse 4)', bytes: [0x01, 0x08, 0x00, 0x4c] },
+    { group: 'Mouse', id: 'forward', name: 'Forward (Mouse 5)', bytes: [0x01, 0x10, 0x00, 0x44] },
+    { group: 'Mouse', id: 'fire', name: 'Fire (rapid click)', bytes: [0x04, 0x3a, 0x03, 0x14] },
+    { group: 'Mouse', id: 'triple', name: 'Triple click', bytes: [0x04, 0x32, 0x03, 0x1c] },
+    { group: 'Keyboard & macros', id: 'key', name: 'Keyboard key…', bytes: [0x05, 0x00, 0x00, 0x50] },
+    // [0x06, slot, repeat, ck]
+    { group: 'Keyboard & macros', id: 'macro', name: 'Macro…', bytes: [0x06, 0x00, 0x01, 0x4e] },
+    { group: 'Media', id: 'media_play', name: 'Play / pause', bytes: [0x92, 0x00, 0xcd, 0x00] },
+    { group: 'Media', id: 'media_next', name: 'Next track', bytes: [0x92, 0x00, 0xb5, 0x00] },
+    { group: 'Media', id: 'media_prev', name: 'Previous track', bytes: [0x92, 0x00, 0xb6, 0x00] },
+    { group: 'Media', id: 'media_stop', name: 'Stop', bytes: [0x92, 0x00, 0xb7, 0x00] },
+    { group: 'Media', id: 'media_vol_up', name: 'Volume up', bytes: [0x92, 0x00, 0xe9, 0x00] },
+    { group: 'Media', id: 'media_vol_down', name: 'Volume down', bytes: [0x92, 0x00, 0xea, 0x00] },
+    { group: 'Media', id: 'media_mute', name: 'Mute', bytes: [0x92, 0x00, 0xe2, 0x00] },
+    { group: 'Media', id: 'media_player', name: 'Open media player', bytes: [0x92, 0x01, 0x83, 0x01] },
+    { group: 'DPI & mouse', id: 'dpi_up', name: 'DPI +', bytes: [0x02, 0x02, 0x00, 0x51] },
+    { group: 'DPI & mouse', id: 'dpi_down', name: 'DPI −', bytes: [0x02, 0x03, 0x00, 0x50] },
+    { group: 'DPI & mouse', id: 'dpi_cycle', name: 'DPI cycle', bytes: [0x02, 0x01, 0x00, 0x52] },
+    { group: 'DPI & mouse', id: 'rate_cycle', name: 'Polling rate cycle', bytes: [0x07, 0x00, 0x00, 0x4e] },
+    { group: 'DPI & mouse', id: 'led_toggle', name: 'Lighting toggle', bytes: [0x08, 0x00, 0x00, 0x4d] },
+    { group: 'DPI & mouse', id: 'profile', name: 'Profile switch', bytes: [0x09, 0x00, 0x00, 0x4c] },
+    { group: 'Other', id: 'none', name: 'Disabled', bytes: [0x00, 0x00, 0x00, 0x55] },
   ];
   const actionFromBytes = (b) => {
-    if (b[0] === 0x04) return ACTIONS.find((a) => a.id === 'fire'); // fire carries parameters
+    const exact = ACTIONS.find((a) => a.bytes.every((v, i) => v === b[i]));
+    if (exact) return exact;
+    if (b[0] === 0x04) return ACTIONS.find((a) => a.id === 'fire'); // fire with custom speed/count
     if (b[0] === 0x06) return ACTIONS.find((a) => a.id === 'macro'); // byte 1 = macro slot
-    return ACTIONS.find((a) => a.bytes.every((v, i) => v === b[i])) || null;
+    return null;
   };
 
   // HID keyboard usage codes.

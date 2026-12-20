@@ -362,7 +362,16 @@ function renderEditor() {
   aLab.textContent = 'Action';
   const aSel = document.createElement('select');
   if (!action) aSel.add(new Option(actionLabel(btn), '__unknown', true, true));
-  for (const a of M913.ACTIONS) aSel.add(new Option(a.name, a.id, false, action?.id === a.id));
+  const groups = new Map();
+  for (const a of M913.ACTIONS) {
+    if (!groups.has(a.group)) {
+      const og = document.createElement('optgroup');
+      og.label = a.group;
+      groups.set(a.group, og);
+      aSel.append(og);
+    }
+    groups.get(a.group).append(new Option(a.name, a.id, false, action?.id === a.id));
+  }
   aSel.onchange = () => {
     stopRecording();
     const a = M913.ACTIONS.find((x) => x.id === aSel.value);
@@ -375,7 +384,8 @@ function renderEditor() {
       return;
     }
     let bytes = a.bytes.slice();
-    if (a.id === 'fire' && orig.bytes[0] === 0x04) bytes = orig.bytes.slice(); // keep the mouse's own fire settings
+    // keep the mouse's own fire speed/count settings
+    if (a.id === 'fire' && M913.actionFromBytes(orig.bytes)?.id === 'fire') bytes = orig.bytes.slice();
     state.draft.buttons[idx] = {
       bytes,
       key: a.id === 'key' ? (btn.key || orig.key || { key: 0x04, mods: [] }) : null,
