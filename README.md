@@ -4,7 +4,7 @@ A small local web app for configuring a Redragon M913 Impact Elite (2.4 GHz rece
 
 - Battery percentage, refreshed every minute
 - 5 DPI levels (100–16000), which levels are enabled, and each level's indicator colour
-- Remapping all 16 buttons: mouse clicks, back and forward, rapid fire, triple click, media keys (play/pause, next, previous, stop, volume, mute), browser back, forward, refresh, home, stop and favorites, DPI up/down/cycle, profile switch, keyboard keys, macros, or disabled
+- Remapping all 16 buttons: mouse clicks, back and forward, rapid fire, triple click, media keys (play/pause, next, previous, stop, volume, mute), browser back, forward, refresh, home, stop and favorites, app launchers (email, calculator, This PC, search), DPI up/down/cycle, profile switch, keyboard keys, macros, or disabled
 - A macro editor: key taps and mouse clicks, recording from the keyboard and mouse, reordering steps, delays, and repeat modes (once, a number of times, while held, until another key)
 - Polling rate and lighting (experimental)
 - Backup and restore of the mouse's settings to a JSON file
